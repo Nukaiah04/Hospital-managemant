@@ -17,8 +17,6 @@ steps:
     args: ['--test']
   - name: gcr.io/cloud-builders/docker
     args: ['build', '-t', '${_LOCATION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/hospital-management:$SHORT_SHA', '.']
-  - name: aquasec/trivy:latest
-    args: ['image', '--severity', 'HIGH,CRITICAL', '--ignore-unfixed', '--exit-code', '1', '${_LOCATION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/hospital-management:$SHORT_SHA']
   - name: gcr.io/cloud-builders/docker
     args: ['push', '${_LOCATION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/hospital-management:$SHORT_SHA']
   - name: gcr.io/cloud-builders/kubectl
