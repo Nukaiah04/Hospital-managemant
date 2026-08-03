@@ -33,6 +33,18 @@ Open `http://localhost:3000`. This starts both the application and PostgreSQL. S
 - `DELETE /api/bills/:id`
 - `GET /api/reports/billing` — total billed, collected payments, and balances
 
+## Login and roles
+
+The application now requires sign-in. A new database creates these demo accounts:
+
+| Role | Email | Password | Access |
+| --- | --- | --- | --- |
+| Admin | `admin@careflow.local` | `Admin@123` | Full access, including deleting patients |
+| Receptionist | `reception@careflow.local` | `Admin@123` | Patients, appointments, and billing |
+| Doctor | `doctor@careflow.local` | `Admin@123` | Read-only dashboard and patient information |
+
+Change these demo passwords before using real patient data. Set a long random `JWT_SECRET` in your production environment; do not use the development default.
+
 ## Good next DevOps steps
 
 Add a database (PostgreSQL), environment variables, automated tests, a CI pipeline, and Kubernetes manifests after you are comfortable with this version.

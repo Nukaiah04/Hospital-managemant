@@ -6,6 +6,7 @@ services:
     environment:
       PORT: 3000
       DATABASE_URL: postgresql://hospital_user:hospital_password@database:5432/hospital_db
+      JWT_SECRET: ${JWT_SECRET:-development-secret-change-before-production}
     depends_on:
       database:
         condition: service_healthy

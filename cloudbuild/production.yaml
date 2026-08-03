@@ -5,6 +5,10 @@ substitutions:
   _GKE_REGION: asia-south1
   _SONAR_HOST_URL: https://sonarcloud.io
   _SONAR_PROJECT_KEY: REPLACE_WITH_SONAR_PROJECT_KEY
+# A custom trigger service account requires an explicit log destination.
+options:
+  logging: CLOUD_LOGGING_ONLY
+
 
 steps:
   - name: node:20-alpine
