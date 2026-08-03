@@ -1,0 +1,34 @@
+substitutions:
+  _LOCATION: asia-south1
+  _ARTIFACT_REPOSITORY: hospital-images
+  _GKE_CLUSTER: hospital-gke
+  _GKE_REGION: asia-south1
+# A custom trigger service account requires an explicit log destination.
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+
+steps:
+  - name: node:20-alpine
+    entrypoint: npm
+    args: ['ci']
+  - name: node:20-alpine
+    entrypoint: node
+    args: ['--test']
+  - name: gcr.io/cloud-builders/docker
+    args: ['build', '-t', '${_LOCATION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/hospital-management:$SHORT_SHA', '.']
+  - name: gcr.io/cloud-builders/docker
+    args: ['push', '${_LOCATION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/hospital-management:$SHORT_SHA']
+  - name: gcr.io/cloud-builders/kubectl
+    entrypoint: bash
+    env: ['CLOUDSDK_COMPUTE_REGION=${_GKE_REGION}', 'CLOUDSDK_CONTAINER_CLUSTER=${_GKE_CLUSTER}']
+    args:
+      - -c
+      - |
+        set -e
+        IMAGE=${_LOCATION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/hospital-management:$SHORT_SHA
+        kubectl apply -f k8s/staging.yaml
+        kubectl set image deployment/hospital-app hospital-app=$IMAGE -n hospital-staging
+        kubectl rollout status deployment/hospital-app -n hospital-staging --timeout=180s
+        kubectl get deployment hospital-app -n hospital-staging
+
