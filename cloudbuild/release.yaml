@@ -20,11 +20,11 @@ steps:
 
   # Step 3: Build Docker Image
   - name: 'gcr.io/cloud-builders/docker'
-    args: ['build', '-t', '$_IMAGE:$COMMIT_SHA', '.']
+    args: ['build', '-t', '${_LOCATION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/hospital-management:$COMMIT_SHA', '.']
 
   # Step 4: Push Docker Image
   - name: 'gcr.io/cloud-builders/docker'
-    args: ['push', '$_IMAGE:$COMMIT_SHA']
+    args: ['push', '${_LOCATION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/hospital-management:$COMMIT_SHA']
 
   # Step 5: Deploy to GKE
   - name: 'gcr.io/cloud-builders/kubectl'
