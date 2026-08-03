@@ -3,13 +3,11 @@ substitutions:
   _ARTIFACT_REPOSITORY: hospital-images
   _GKE_CLUSTER: hospital-gke
   _GKE_REGION: asia-south1
-# A custom trigger service account requires an explicit log destination.
+
 options:
   logging: CLOUD_LOGGING_ONLY
 
-
 steps:
-  steps:
   # Step 1: Install dependencies
   - name: 'node:20-alpine'
     entrypoint: 'npm'
@@ -27,12 +25,15 @@ steps:
   # Step 4: Push Docker Image
   - name: 'gcr.io/cloud-builders/docker'
     args: ['push', '$_IMAGE:$COMMIT_SHA']
-      
-  - name: gcr.io/cloud-builders/kubectl
-    entrypoint: bash
-    env: ['CLOUDSDK_COMPUTE_REGION=${_GKE_REGION}', 'CLOUDSDK_CONTAINER_CLUSTER=${_GKE_CLUSTER}']
+
+  # Step 5: Deploy to GKE
+  - name: 'gcr.io/cloud-builders/kubectl'
+    entrypoint: 'bash'
+    env:
+      - 'CLOUDSDK_COMPUTE_REGION=${_GKE_REGION}'
+      - 'CLOUDSDK_CONTAINER_CLUSTER=${_GKE_CLUSTER}'
     args:
-      - -c
+      - '-c'
       - |
         set -e
         IMAGE=${_LOCATION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/hospital-management:$SHORT_SHA
@@ -40,4 +41,3 @@ steps:
         kubectl set image deployment/hospital-app hospital-app=$IMAGE -n hospital-staging
         kubectl rollout status deployment/hospital-app -n hospital-staging --timeout=180s
         kubectl get deployment hospital-app -n hospital-staging
-
