@@ -16,7 +16,10 @@ steps:
     entrypoint: node
     args: ['--test']
   - name: gcr.io/cloud-builders/docker
-    args: ['build', '-t', '${_LOCATION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/hospital-management:$SHORT_SHA', '.']
+    args: ['build', '-t', '$_IMAGE:$COMMIT_SHA', '.']
+  # Push Docker image
+  - name: 'gcr.io/cloud-builders/docker'
+    args: ['push', '$_IMAGE:$COMMIT_SHA']
   - name: gcr.io/cloud-builders/docker
     args: ['push', '${_LOCATION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/hospital-management:$SHORT_SHA']
   - name: gcr.io/cloud-builders/kubectl
