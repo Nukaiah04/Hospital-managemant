@@ -43,15 +43,8 @@ steps:
       - '-c'
       - |
         set -e
-        IMAGE=${_LOCATION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/hospital-management:$COMMIT_SHA
         kubectl create namespace hospital-staging --dry-run=client -o yaml | kubectl apply -f -
-        
-        # Apply staging manifest
         kubectl apply -f k8s/staging.yaml
-        
-        # Point the deployment to your Artifact Registry image tag
-        kubectl set image deployment/hospital-app hospital-app=$IMAGE -n hospital-staging
-        
-        # Wait for rollout
+        kubectl set image deployment/hospital-app hospital-app=${_LOCATION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/hospital-management:$COMMIT_SHA -n hospital-staging
         kubectl rollout status deployment/hospital-app -n hospital-staging --timeout=180s
         kubectl get deployment hospital-app -n hospital-staging
