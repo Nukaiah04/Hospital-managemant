@@ -26,17 +26,24 @@ steps:
   - name: 'gcr.io/cloud-builders/docker'
     args: ['push', '${_LOCATION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/hospital-management:$COMMIT_SHA']
 
-  # Step 5: Deploy to GKE
+  # Step 5: Get GKE credentials
+  - name: 'gcr.io/cloud-builders/gcloud'
+    args:
+      - 'container'
+      - 'clusters'
+      - 'get-credentials'
+      - '${_GKE_CLUSTER}'
+      - '--region=${_GKE_REGION}'
+      - '--project=$PROJECT_ID'
+
+  # Step 6: Deploy to GKE
   - name: 'gcr.io/cloud-builders/kubectl'
     entrypoint: 'bash'
-    env:
-      - 'CLOUDSDK_COMPUTE_REGION=${_GKE_REGION}'
-      - 'CLOUDSDK_CONTAINER_CLUSTER=${_GKE_CLUSTER}'
     args:
       - '-c'
       - |
         set -e
-        IMAGE=${_LOCATION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/hospital-management:$SHORT_SHA
+        IMAGE=${_LOCATION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/hospital-management:$COMMIT_SHA
         kubectl apply -f k8s/staging.yaml
         kubectl set image deployment/hospital-app hospital-app=$$IMAGE -n hospital-staging
         kubectl rollout status deployment/hospital-app -n hospital-staging --timeout=180s
