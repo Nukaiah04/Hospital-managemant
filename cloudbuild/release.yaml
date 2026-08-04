@@ -2,7 +2,7 @@ substitutions:
   _LOCATION: asia-south1
   _ARTIFACT_REPOSITORY: hospital-images
   _GKE_CLUSTER: hospital-gke
-  _GKE_REGION: asia-south1
+  _GKE_REGION: asia-south1-b
 
 options:
   logging: CLOUD_LOGGING_ONLY
@@ -26,14 +26,14 @@ steps:
   - name: 'gcr.io/cloud-builders/docker'
     args: ['push', '${_LOCATION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/hospital-management:$COMMIT_SHA']
 
-  # Step 5: Get GKE credentials
+  # Step 5: Get GKE Credentials
   - name: 'gcr.io/cloud-builders/gcloud'
     args:
       - 'container'
       - 'clusters'
       - 'get-credentials'
       - '${_GKE_CLUSTER}'
-      - '--region=${_GKE_REGION}'
+      - '--zone=${_GKE_REGION}'
       - '--project=$PROJECT_ID'
 
   # Step 6: Deploy to GKE
@@ -44,6 +44,7 @@ steps:
       - |
         set -e
         IMAGE=${_LOCATION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/hospital-management:$COMMIT_SHA
+        kubectl create namespace hospital-staging --dry-run=client -o yaml | kubectl apply -f -
         kubectl apply -f k8s/staging.yaml
         kubectl set image deployment/hospital-app hospital-app=$$IMAGE -n hospital-staging
         kubectl rollout status deployment/hospital-app -n hospital-staging --timeout=180s
