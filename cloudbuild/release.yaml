@@ -46,5 +46,5 @@ steps:
         kubectl create namespace hospital-staging --dry-run=client -o yaml | kubectl apply -f -
         kubectl apply -f k8s/staging.yaml
         kubectl set image deployment/hospital-app hospital-app=${_LOCATION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPOSITORY}/hospital-management:$COMMIT_SHA -n hospital-staging
-        kubectl rollout status deployment/hospital-app -n hospital-staging --timeout=180s
+        kubectl rollout status deployment/hospital-app -n hospital-staging --timeout=300s
         kubectl get deployment hospital-app -n hospital-staging
