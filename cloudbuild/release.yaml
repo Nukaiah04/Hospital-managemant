@@ -3,10 +3,11 @@ substitutions:
   _ARTIFACT_REPOSITORY: hospital-images
   _GKE_CLUSTER: hospital-gke
   _GKE_REGION: asia-south1
-  options:
+
+options:
   logging: CLOUD_LOGGING_ONLY
 
-  steps:
+steps:
   # Step 1: Install dependencies
   - name: 'node:20-alpine'
     entrypoint: 'npm'
