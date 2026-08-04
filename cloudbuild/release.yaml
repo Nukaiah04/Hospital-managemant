@@ -55,4 +55,3 @@ steps:
         # Wait for rollout
         kubectl rollout status deployment/hospital-app -n hospital-staging --timeout=180s
         kubectl get deployment hospital-app -n hospital-staging
-  
