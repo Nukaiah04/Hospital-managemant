@@ -20,7 +20,7 @@ spec:
     spec:
       containers:
         - name: hospital-app
-          image: hospital-management:latest
+          image: asia-south1-docker.pkg.dev/tribal-artifact-491412-m4/hospital-images/hospital-management:latest
           ports:
             - containerPort: 3000
           env:
