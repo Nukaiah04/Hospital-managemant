@@ -1,0 +1,76 @@
+name: CI/CD Pipeline - Deploy to AWS EKS (Staging)
+
+on:
+  push:
+    branches: [ develop, staging ]
+  workflow_dispatch:
+
+env:
+  AWS_REGION: ap-southeast-2
+  ECR_REPOSITORY: hospital-management
+  EKS_CLUSTER_NAME: hospital-management-staging-eks
+
+jobs:
+  build-and-deploy:
+    name: Test, Build, Push & Deploy to EKS
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run automated tests
+        run: node --test
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build, tag, and push Docker image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG -t $ECR_REGISTRY/$ECR_REPOSITORY:latest .
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
+
+      - name: Update kubeconfig for Amazon EKS
+        run: |
+          aws eks update-kubeconfig --region ${{ env.AWS_REGION }} --name ${{ env.EKS_CLUSTER_NAME }}
+
+      - name: Deploy to Kubernetes (hospital-staging)
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          # Ensure namespace exists
+          kubectl create namespace hospital-staging --dry-run=client -o yaml | kubectl apply -f -
+          
+          # Apply application deployment & service
+          kubectl apply -f k8s/staging.yaml
+          
+          # Update the deployment to use the newly built image
+          kubectl set image deployment/hospital-app hospital-app=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG -n hospital-staging
+          
+          # Verify zero-downtime rollout
+          kubectl rollout status deployment/hospital-app -n hospital-staging --timeout=300s
+          
+          # Print deployment & service details
+          kubectl get deployment hospital-app -n hospital-staging
+          kubectl get svc hospital-app -n hospital-staging

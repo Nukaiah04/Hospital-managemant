@@ -1,3 +1,14 @@
 node_modules/
 npm-debug.log*
 .env
+
+# Secrets
+k8s/secrets.yaml
+
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfvars
+!*.tfvars.example

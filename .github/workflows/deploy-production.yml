@@ -1,0 +1,73 @@
+name: Deploy to Production (AWS EKS)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+env:
+  AWS_REGION: ap-southeast-2
+  ECR_REPOSITORY: hospital-management
+  EKS_CLUSTER_NAME: hospital-management-staging-eks
+
+jobs:
+  test-and-deploy:
+    name: Build, Push & Deploy to EKS Production
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run automated tests
+        run: node --test
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push Docker image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG -t $ECR_REGISTRY/$ECR_REPOSITORY:latest .
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
+
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig --region ${{ env.AWS_REGION }} --name ${{ env.EKS_CLUSTER_NAME }}
+
+      - name: Deploy to EKS with Zero-Downtime Rolling Update & Auto-Rollback
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          set -e
+          kubectl apply -f k8s/production.yaml
+          kubectl set image deployment/hospital-app hospital-app=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG -n hospital-production
+          if ! kubectl rollout status deployment/hospital-app -n hospital-production --timeout=300s; then
+            echo "Deployment failed or timed out. Initiating rollback..."
+            kubectl rollout undo deployment/hospital-app -n hospital-production
+            kubectl rollout status deployment/hospital-app -n hospital-production --timeout=180s
+            exit 1
+          fi
+          kubectl get deployment hospital-app -n hospital-production
+          kubectl get svc hospital-app -n hospital-production
+

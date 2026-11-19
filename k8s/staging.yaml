@@ -8,6 +8,9 @@ kind: Deployment
 metadata:
   name: hospital-app
   namespace: hospital-staging
+  labels:
+    app: hospital-app
+    environment: staging
 spec:
   replicas: 1
   selector:
@@ -17,12 +20,14 @@ spec:
     metadata:
       labels:
         app: hospital-app
+        environment: staging
     spec:
       containers:
         - name: hospital-app
-          image: asia-south1-docker.pkg.dev/tribal-artifact-491412-m4/hospital-images/hospital-management:latest
+          image: 262995338754.dkr.ecr.ap-southeast-2.amazonaws.com/hospital-management:latest
           ports:
             - containerPort: 3000
+              name: http
           env:
             - name: PORT
               value: "3000"
@@ -31,10 +36,31 @@ spec:
                 secretKeyRef:
                   name: hospital-app-secrets
                   key: DATABASE_URL
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: hospital-app-secrets
+                  key: JWT_SECRET
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
           resources:
             requests:
-              cpu: 10m
-              memory: 64Mi
+              cpu: 50m
+              memory: 128Mi
             limits:
               cpu: 250m
               memory: 256Mi
@@ -44,10 +70,17 @@ kind: Service
 metadata:
   name: hospital-app
   namespace: hospital-staging
+  labels:
+    app: hospital-app
+    environment: staging
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
+    service.beta.kubernetes.io/aws-load-balancer-scheme: "internet-facing"
 spec:
   selector:
     app: hospital-app
   ports:
-    - port: 80
+    - protocol: TCP
+      port: 80
       targetPort: 3000
   type: LoadBalancer
