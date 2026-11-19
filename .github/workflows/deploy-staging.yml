@@ -65,7 +65,7 @@ jobs:
           # Ensure Kubernetes secret exists
           kubectl create secret generic hospital-app-secrets \
             --namespace hospital-staging \
-            --from-literal=DATABASE_URL="postgresql://hospital_user:TestPass123#@hospital-management-staging-db.cx6g664og6rx.ap-southeast-2.rds.amazonaws.com:5432/hospital_db?sslmode=require" \
+            --from-literal=DATABASE_URL="postgresql://hospital_user:TestPass123%23@hospital-management-staging-db.cx6g664og6rx.ap-southeast-2.rds.amazonaws.com:5432/hospital_db?sslmode=no-verify" \
             --from-literal=JWT_SECRET="careflow-production-jwt-secret-key-replace-if-needed-2026" \
             --dry-run=client -o yaml | kubectl apply -f -
           

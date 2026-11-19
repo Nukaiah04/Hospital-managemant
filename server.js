@@ -8,9 +8,10 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const DATABASE_URL = process.env.DATABASE_URL || 'postgres://hospital_user:hospital_password@localhost:5432/hospital_db';
 const JWT_SECRET = process.env.JWT_SECRET || 'development-secret-change-before-production';
+const isRds = DATABASE_URL.includes('rds.amazonaws.com') || DATABASE_URL.includes('sslmode=');
 const pool = new Pool({
   connectionString: DATABASE_URL,
-  ssl: DATABASE_URL.includes('rds.amazonaws.com') ? { rejectUnauthorized: false } : false
+  ssl: isRds ? { rejectUnauthorized: false } : false
 });
 
 app.use(express.json());
