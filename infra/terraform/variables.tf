@@ -25,7 +25,7 @@ variable "vpc_cidr" {
 variable "eks_node_instance_types" {
   description = "EC2 instance types for EKS worker nodes"
   type        = list(string)
-  default     = ["t3.micro"]
+  default     = ["t3.medium"]
 }
 
 variable "eks_node_desired_capacity" {

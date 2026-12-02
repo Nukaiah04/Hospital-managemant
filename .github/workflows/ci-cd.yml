@@ -1,0 +1,195 @@
+name: CI/CD - Provision AWS Infrastructure & Deploy to EKS
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: production-infra-deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-southeast-2
+  TF_STATE_BUCKET: hospital-management-tfstate-262995338754
+  K8S_NAMESPACE: hospital-production
+
+jobs:
+  test:
+    name: Run Automated Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: node --test
+
+  terraform:
+    name: Provision / Update AWS Infrastructure
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      ecr_repository_url: ${{ steps.tf-outputs.outputs.ecr_repository_url }}
+      eks_cluster_name: ${{ steps.tf-outputs.outputs.eks_cluster_name }}
+      rds_endpoint: ${{ steps.tf-outputs.outputs.rds_endpoint }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Ensure Terraform state S3 bucket exists
+        run: |
+          if ! aws s3api head-bucket --bucket "${{ env.TF_STATE_BUCKET }}" 2>/dev/null; then
+            aws s3api create-bucket \
+              --bucket "${{ env.TF_STATE_BUCKET }}" \
+              --region "${{ env.AWS_REGION }}" \
+              --create-bucket-configuration LocationConstraint="${{ env.AWS_REGION }}"
+            aws s3api put-bucket-versioning \
+              --bucket "${{ env.TF_STATE_BUCKET }}" \
+              --versioning-configuration Status=Enabled
+            aws s3api put-public-access-block \
+              --bucket "${{ env.TF_STATE_BUCKET }}" \
+              --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+          fi
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+          terraform_wrapper: false
+
+      - name: Validate required Terraform secrets
+        env:
+          TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
+        run: |
+          if [ -z "$TF_VAR_db_password" ]; then
+            echo "ERROR: Missing DB_PASSWORD in GitHub Repository Secrets."
+            exit 1
+          fi
+
+      - name: Terraform Init
+        working-directory: infra/terraform
+        run: terraform init -input=false
+
+      - name: Terraform Plan (Pull Request)
+        if: github.event_name == 'pull_request'
+        working-directory: infra/terraform
+        env:
+          TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
+        run: terraform plan -input=false -no-color
+
+      - name: Terraform Apply (Push / Manual)
+        if: github.event_name != 'pull_request'
+        working-directory: infra/terraform
+        env:
+          TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
+        run: terraform apply -auto-approve -input=false
+
+      - name: Export Terraform outputs
+        id: tf-outputs
+        if: github.event_name != 'pull_request'
+        working-directory: infra/terraform
+        run: |
+          echo "ecr_repository_url=$(terraform output -raw ecr_repository_url)" >> "$GITHUB_OUTPUT"
+          echo "eks_cluster_name=$(terraform output -raw eks_cluster_name)" >> "$GITHUB_OUTPUT"
+          echo "rds_endpoint=$(terraform output -raw rds_endpoint)" >> "$GITHUB_OUTPUT"
+
+  build-and-deploy:
+    name: Build Image & Deploy to EKS Production
+    needs: [ test, terraform ]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push Docker image to ECR
+        env:
+          ECR_REPO_URL: ${{ needs.terraform.outputs.ecr_repository_url }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -t "$ECR_REPO_URL:$IMAGE_TAG" -t "$ECR_REPO_URL:latest" .
+          docker push "$ECR_REPO_URL:$IMAGE_TAG"
+          docker push "$ECR_REPO_URL:latest"
+
+      - name: Update kubeconfig for Amazon EKS
+        env:
+          EKS_CLUSTER_NAME: ${{ needs.terraform.outputs.eks_cluster_name }}
+        run: |
+          aws eks update-kubeconfig --region "${{ env.AWS_REGION }}" --name "$EKS_CLUSTER_NAME"
+
+      - name: Deploy to EKS Production with Auto-Rollback
+        env:
+          ECR_REPO_URL: ${{ needs.terraform.outputs.ecr_repository_url }}
+          IMAGE_TAG: ${{ github.sha }}
+          RDS_ENDPOINT: ${{ needs.terraform.outputs.rds_endpoint }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+        run: |
+          set -e
+          if [ -z "$DB_PASSWORD" ]; then
+            echo "ERROR: Missing DB_PASSWORD in GitHub Repository Secrets."
+            exit 1
+          fi
+
+          if [ -z "$JWT_SECRET" ]; then
+            EXISTING_JWT=$(kubectl get secret hospital-app-secrets -n "${{ env.K8S_NAMESPACE }}" -o jsonpath='{.data.JWT_SECRET}' 2>/dev/null | base64 -d || true)
+            if [ -n "$EXISTING_JWT" ]; then
+              JWT_SECRET="$EXISTING_JWT"
+            else
+              JWT_SECRET=$(openssl rand -base64 32)
+            fi
+          fi
+
+          ENCODED_DB_PASS=$(python3 -c 'import os, urllib.parse; print(urllib.parse.quote(os.environ["DB_PASSWORD"], safe=""))')
+          DATABASE_URL="postgresql://hospital_user:${ENCODED_DB_PASS}@${RDS_ENDPOINT}/hospital_db?sslmode=no-verify"
+
+          kubectl create namespace "${{ env.K8S_NAMESPACE }}" --dry-run=client -o yaml | kubectl apply -f -
+
+          kubectl create secret generic hospital-app-secrets \
+            --namespace "${{ env.K8S_NAMESPACE }}" \
+            --from-literal=DATABASE_URL="$DATABASE_URL" \
+            --from-literal=JWT_SECRET="$JWT_SECRET" \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+          kubectl apply -f k8s/production.yaml
+          kubectl set image deployment/hospital-app "hospital-app=$ECR_REPO_URL:$IMAGE_TAG" -n "${{ env.K8S_NAMESPACE }}"
+
+          if ! kubectl rollout status deployment/hospital-app -n "${{ env.K8S_NAMESPACE }}" --timeout=300s; then
+            echo "Deployment failed or timed out. Initiating rollback..."
+            kubectl rollout undo deployment/hospital-app -n "${{ env.K8S_NAMESPACE }}"
+            kubectl rollout status deployment/hospital-app -n "${{ env.K8S_NAMESPACE }}" --timeout=180s
+            exit 1
+          fi
+
+          kubectl get deployment hospital-app -n "${{ env.K8S_NAMESPACE }}"
+          kubectl get svc hospital-app -n "${{ env.K8S_NAMESPACE }}"

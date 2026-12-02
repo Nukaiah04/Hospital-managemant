@@ -68,6 +68,11 @@ resource "aws_eks_cluster" "main" {
     endpoint_public_access  = true
   }
 
+  access_config {
+    authentication_mode                        = "API_AND_CONFIG_MAP"
+    bootstrap_cluster_creator_admin_permissions = true
+  }
+
   depends_on = [
     aws_iam_role_policy_attachment.eks_cluster_policy,
     aws_iam_role_policy_attachment.eks_vpc_resource_controller
@@ -139,6 +144,23 @@ resource "aws_eks_node_group" "main" {
 
   tags = {
     Name = "${var.project_name}-${var.environment}-node-group"
+  }
+}
+
+# --- EKS Access Entry ---
+resource "aws_eks_access_entry" "admin" {
+  cluster_name  = aws_eks_cluster.main.name
+  principal_arn = "arn:aws:iam::262995338754:user/terraform-admin"
+  type          = "STANDARD"
+}
+
+resource "aws_eks_access_policy_association" "admin_view" {
+  cluster_name  = aws_eks_cluster.main.name
+  principal_arn = aws_eks_access_entry.admin.principal_arn
+  policy_arn    = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSAdminViewPolicy"
+
+  access_scope {
+    type = "cluster"
   }
 }
 

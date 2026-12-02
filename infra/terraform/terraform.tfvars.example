@@ -3,7 +3,7 @@ project_name   = "hospital-management"
 environment    = "staging" # or "production"
 
 # EKS Configuration
-eks_node_instance_types   = ["t3.micro"]
+eks_node_instance_types   = ["t3.medium"]
 eks_node_desired_capacity = 2
 eks_node_min_capacity     = 1
 eks_node_max_capacity     = 3
